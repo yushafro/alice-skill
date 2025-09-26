@@ -5,8 +5,9 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	"github.com/imroc/req/v3"
 	"github.com/stretchr/testify/require"
-	"github.com/yushafro/alice-skill/internal/test"
+	"github.com/yushafro/alice-skill/pkg/test"
 )
 
 type want struct {
@@ -14,21 +15,33 @@ type want struct {
 	response   string
 }
 
+type (
+	request  test.Request[string]
+	response test.Response[string]
+)
+
 func TestWebhook(t *testing.T) {
-	tests := []test.Test[string, want]{
+	t.Parallel()
+
+	tests := []test.Test[request, response]{
 		{
-			Name: http.MethodGet,
-			Want: want{
-				statusCode: http.StatusMethodNotAllowed,
-				response:   "",
+			Name: "method GET is not allowed",
+			Args: request{
+				Method: http.MethodGet,
 			},
-			WantError: true,
+			Want: response{
+				StatusCode: http.StatusMethodNotAllowed,
+				Response:   "",
+			},
 		},
 		{
-			Name: http.MethodPost,
-			Want: want{
-				statusCode: http.StatusOK,
-				response: `
+			Name: "valid request",
+			Args: request{
+				Method: http.MethodPost,
+			},
+			Want: response{
+				StatusCode: http.StatusOK,
+				Response: `
 					{
 						"response": {
 							"text": "Извините, я пока ничего не умею"
@@ -39,34 +52,44 @@ func TestWebhook(t *testing.T) {
 			},
 		},
 		{
-			Name: http.MethodPut,
-			Want: want{
-				statusCode: http.StatusMethodNotAllowed,
-				response:   "",
+			Name: "method PUT is not allowed",
+			Args: request{
+				Method: http.MethodPut,
 			},
-			WantError: true,
+			Want: response{
+				StatusCode: http.StatusMethodNotAllowed,
+				Response:   "",
+			},
 		},
 		{
-			Name: http.MethodDelete,
-			Want: want{
-				statusCode: http.StatusMethodNotAllowed,
-				response:   "",
+			Name: "method DELETE is not allowed",
+			Args: request{
+				Method: http.MethodDelete,
 			},
-			WantError: true,
+			Want: response{
+				StatusCode: http.StatusMethodNotAllowed,
+				Response:   "",
+			},
 		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.Name, func(t *testing.T) {
-			req := httptest.NewRequest(tt.Name, "/", nil)
-			w := httptest.NewRecorder()
-			webhook(w, req)
-			res := w.Result()
+			t.Parallel()
 
-			require.Equal(t, tt.Want.statusCode, res.StatusCode)
+			handler := http.HandlerFunc(webhook)
+			server := httptest.NewServer(handler)
+			defer server.Close()
 
-			if !tt.WantError {
-				require.JSONEq(t, tt.Want.response, w.Body.String())
+			client := req.C()
+			request := client.R()
+			res, err := request.Send(tt.Args.Method, server.URL)
+
+			require.NoError(t, err)
+			require.Equal(t, tt.Want.StatusCode, res.StatusCode)
+
+			if res.IsSuccessState() {
+				require.JSONEq(t, tt.Want.Response, res.String())
 			}
 		})
 	}
